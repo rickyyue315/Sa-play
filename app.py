@@ -43,7 +43,10 @@ HKT = timezone(timedelta(hours=8))
 # indexed by date.weekday(): Monday = 0 ... Sunday = 6
 WEEKDAY_LABEL = "一二三四五六日"
 
-_CACHE: dict[str, object] = {"months": None, "index": None}
+# Cache is keyed on a signature of the roster directory, not just filled once:
+# gunicorn runs two workers, so an in-process "already computed" flag would go
+# stale in whichever worker did not handle the upload.
+_CACHE: dict[str, object] = {"sig": None, "months": None, "index": None}
 
 
 @app.before_request
@@ -65,17 +68,34 @@ def roster_path(month: str) -> Path:
     return ROSTER_DIR / f"{month}.json"
 
 
+def _roster_signature() -> tuple:
+    """(name, mtime, size) of every roster file — cheap, and consistent
+    across workers because it comes from the filesystem, not process state."""
+    entries = []
+    for path in ROSTER_DIR.glob("*.json"):
+        if path.name.startswith(("_", ".")):
+            continue
+        try:
+            info = path.stat()
+        except OSError:
+            continue
+        entries.append((path.name, info.st_mtime_ns, info.st_size))
+    return tuple(sorted(entries))
+
+
 def available_months() -> list[str]:
     """Every loaded month, newest first."""
-    if _CACHE["months"] is None:
-        _CACHE["months"] = sorted(
-            (p.stem for p in ROSTER_DIR.glob("*.json") if not p.name.startswith("_")),
-            reverse=True,
-        )
+    signature = _roster_signature()
+    if _CACHE["sig"] != signature:
+        _CACHE["sig"] = signature
+        _CACHE["months"] = sorted((name[:-5] for name, _mtime, _size in signature),
+                                  reverse=True)
+        _CACHE["index"] = None
     return _CACHE["months"]  # type: ignore[return-value]
 
 
 def invalidate() -> None:
+    _CACHE["sig"] = None
     _CACHE["months"] = None
     _CACHE["index"] = None
 
@@ -131,8 +151,12 @@ def load_roster(month: str | None = None) -> dict | None:
 
 def save_roster(data: dict) -> Path:
     target = roster_path(data["month"])
-    target.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")),
-                      encoding="utf-8")
+    # Write then rename: another worker can be mid-read, and a half-written
+    # JSON would surface as an empty month.
+    staging = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    staging.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+                       encoding="utf-8")
+    os.replace(staging, target)
     return target
 
 
@@ -446,11 +470,13 @@ def upload():
         flash("檔案讀到了，但找不到任何排班資料。請確認格式是否為月度更表。", "error")
         return redirect(url_for("index"))
 
-    # One roster month at a time: replace whatever was loaded before.
+    # One roster month at a time: replace whatever was loaded before. Save the
+    # new month first so a concurrent request never sees an empty directory.
     target = pick_month(months)
-    for stale in ROSTER_DIR.glob("*.json"):
-        stale.unlink(missing_ok=True)
     save_roster(months[target])
+    for stale in ROSTER_DIR.glob("*.json"):
+        if stale.stem != target:
+            stale.unlink(missing_ok=True)
     invalidate()
 
     payload = months[target]

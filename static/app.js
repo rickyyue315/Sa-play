@@ -83,20 +83,30 @@
   let svgText = null;
   let svgSize = { w: 1600, h: 1200 };
   let currentMonth = "";
+  let currentPerson = "";
 
   const setNote = (text) => {
     if (exportNote) exportNote.textContent = text || "";
   };
 
-  const loadPoster = async (month) => {
+  const fileStem = () => {
+    const parts = ["roster", currentMonth || "month"];
+    if (currentPerson) parts.push(currentPerson.replace(/[\\/:*?"<>|]/g, "_"));
+    return parts.join("-");
+  };
+
+  const loadPoster = async (month, person) => {
     if (!preview) return;
     currentMonth = month;
+    currentPerson = person;
     preview.innerHTML = '<div class="export-loading">正在生成圖片…</div>';
     setNote("");
     [btnSvg, btnJpg].forEach((b) => b && (b.disabled = true));
 
     try {
-      const response = await fetch(`/export.svg?m=${encodeURIComponent(month)}`, { credentials: "same-origin" });
+      const query = new URLSearchParams({ m: month });
+      if (person) query.set("person", person);
+      const response = await fetch(`/export.svg?${query}`, { credentials: "same-origin" });
       if (!response.ok) throw new Error("generate failed");
       svgText = await response.text();
       preview.innerHTML = svgText;
@@ -120,7 +130,7 @@
     exportOpeners.forEach((btn) =>
       btn.addEventListener("click", () => {
         openDialog(exportDialog);
-        loadPoster(exportDialog.dataset.month || "");
+        loadPoster(exportDialog.dataset.month || "", exportDialog.dataset.person || "");
       })
     );
     exportClosers.forEach((btn) => btn.addEventListener("click", () => exportDialog.close()));
@@ -143,8 +153,7 @@
   if (btnSvg) {
     btnSvg.addEventListener("click", () => {
       if (!svgText) return;
-      saveBlob(new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }),
-        `roster-${currentMonth || "month"}.svg`);
+      saveBlob(new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }), `${fileStem()}.svg`);
     });
   }
 
@@ -169,7 +178,7 @@
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
         canvas.toBlob((result) => {
-          if (result) saveBlob(result, `roster-${currentMonth || "month"}.jpg`);
+          if (result) saveBlob(result, `${fileStem()}.jpg`);
           URL.revokeObjectURL(url);
           btnJpg.disabled = false;
           btnJpg.textContent = label;

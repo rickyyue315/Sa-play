@@ -13,13 +13,14 @@ import os
 import shutil
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 from zipfile import BadZipFile
 
 from flask import (Flask, Response, abort, flash, jsonify, redirect,
                    render_template, request, url_for)
 
 from parser import parse_workbook, store_colors
-from svg_export import build_svg
+from svg_export import build_person_svg, build_svg
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("DATA_DIR", BASE_DIR / "data"))
@@ -42,6 +43,8 @@ APP_PASS = os.environ.get("APP_PASS", "").strip()
 HKT = timezone(timedelta(hours=8))
 # indexed by date.weekday(): Monday = 0 ... Sunday = 6
 WEEKDAY_LABEL = "一二三四五六日"
+# The newest roster month plus the two before it; older months are deleted.
+KEEP_MONTHS = 3
 
 # Cache is keyed on a signature of the roster directory, not just filled once:
 # gunicorn runs two workers, so an in-process "already computed" flag would go
@@ -98,6 +101,15 @@ def invalidate() -> None:
     _CACHE["sig"] = None
     _CACHE["months"] = None
     _CACHE["index"] = None
+
+
+def prune_months() -> list[str]:
+    """Delete roster files outside the newest KEEP_MONTHS; return the removed months."""
+    removed = available_months()[KEEP_MONTHS:]
+    for month in removed:
+        roster_path(month).unlink(missing_ok=True)
+    invalidate()
+    return removed
 
 
 def dataset_index() -> dict:
@@ -167,13 +179,14 @@ def bootstrap() -> None:
     if SEED_DIR.exists() and any(SEED_DIR.glob("*.json")):
         for source in SEED_DIR.glob("*.json"):
             shutil.copy2(source, ROSTER_DIR / source.name)
-        invalidate()
+        prune_months()
         return
     if not SAMPLE_FILE.exists():
         return
     try:
-        for data in parse_workbook(SAMPLE_FILE).values():
-            save_roster(data)
+        months = parse_workbook(SAMPLE_FILE)
+        for month in sorted(months)[-KEEP_MONTHS:]:
+            save_roster(months[month])
         invalidate()
     except Exception as exc:  # noqa: BLE001 — never block startup
         app.logger.warning("sample bootstrap failed: %s", exc)
@@ -227,30 +240,29 @@ def build_matrix(data: dict) -> list[dict]:
                 "conflict": (person["key"], iso) in conflict_keys,
                 "empty": not codes,
             })
-        rows.append({**person, "cells": cells})
+        rows.append({**person, "cells": cells, "days": sum(1 for cell in cells if not cell["empty"])})
     return rows
 
 
 def person_stats(data: dict, key: str) -> dict:
+    """Working days (two stores on one day count once), days off, and working days per store."""
     records = [r for r in data["records"] if r["key"] == key]
-    codes: dict[str, int] = {}
-    weekend = 0
+    worked = sorted({r["date"] for r in records})
+    days_at: dict[str, set[str]] = {}
     for record in records:
-        codes[record["store"]] = codes.get(record["store"], 0) + 1
-        if date.fromisoformat(record["date"]).weekday() >= 5:
-            weekend += 1
+        days_at.setdefault(record["store"], set()).add(record["date"])
     name_of = {s["code"]: s for s in data["stores"]}
     distribution = sorted(
-        ({"store": name_of[c], "count": n} for c, n in codes.items() if c in name_of),
+        ({"store": name_of[c], "count": len(d)} for c, d in days_at.items() if c in name_of),
         key=lambda item: (-item["count"], item["store"]["code"]),
     )
     return {
-        "shifts": len(records),
-        "stores": len(codes),
-        "weekend": weekend,
+        "days": len(worked),
+        "off": len(data["days"]) - len(worked),
+        "stores": len(days_at),
         "distribution": distribution,
-        "first": records[0]["date"] if records else None,
-        "last": records[-1]["date"] if records else None,
+        "first": worked[0] if worked else None,
+        "last": worked[-1] if worked else None,
     }
 
 
@@ -293,20 +305,6 @@ def today_iso() -> str:
 
 def month_label(month: str) -> str:
     return f"{month[:4]} 年 {int(month[5:7])} 月"
-
-
-def pick_month(months: dict[str, dict]) -> str:
-    """Choose the one month a workbook should contribute.
-
-    Preference: the current calendar month if the file has it, otherwise the
-    closest month on or before today, otherwise the earliest month available.
-    """
-    current = datetime.now(HKT).strftime("%Y-%m")
-    if current in months:
-        return current
-    keys = sorted(months)
-    earlier = [key for key in keys if key <= current]
-    return earlier[-1] if earlier else keys[0]
 
 
 # ------------------------------------------------------------------- routes --
@@ -470,18 +468,27 @@ def upload():
         flash("檔案讀到了，但找不到任何排班資料。請確認格式是否為月度更表。", "error")
         return redirect(url_for("index"))
 
-    # One roster month at a time: replace whatever was loaded before. Save the
-    # new month first so a concurrent request never sees an empty directory.
-    target = pick_month(months)
-    save_roster(months[target])
-    for stale in ROSTER_DIR.glob("*.json"):
-        if stale.stem != target:
-            stale.unlink(missing_ok=True)
-    invalidate()
-
+    # Only the newest month in the workbook. Saving first (overwriting any stored
+    # copy of that month) and pruning afterwards keeps the store from going empty.
+    target = max(months)
     payload = months[target]
-    flash(f"已載入 {payload['label']}：{payload['stats']['shifts']} 個班次、"
-          f"{payload['stats']['people']} 位同事、{payload['stats']['stores']} 間店舖。", "ok")
+    current = available_months()
+    retained = sorted({*current, target}, reverse=True)[:KEEP_MONTHS]
+    if target not in retained:
+        flash(f"這個檔案最新只到 {payload['label']}，比目前保留的月份更早，因此沒有保存。", "error")
+        return redirect(url_for("index"))
+
+    replaced = target in current
+    save_roster(payload)
+    removed = prune_months()
+
+    stats = payload["stats"]
+    kept = "、".join(month_label(m) for m in sorted(available_months()))
+    text = (f"已{'覆蓋' if replaced else '載入'} {payload['label']}：{stats['shifts']} 個班次、"
+            f"{stats['people']} 位同事、{stats['stores']} 間店舖。目前保留：{kept}。")
+    if removed:
+        text += f" 已刪除：{'、'.join(month_label(m) for m in sorted(removed))}。"
+    flash(text, "ok")
     return redirect(url_for("index", m=target))
 
 
@@ -490,10 +497,19 @@ def export_svg():
     data = load_roster(request.args.get("m"))
     if not data:
         abort(404)
-    svg = build_svg(data)
+    key = request.args.get("person", "").strip().casefold()
+    if key:
+        match = next((p for p in data["people"] if p["key"] == key), None)
+        if not match:
+            abort(404)
+        svg = build_person_svg(data, match, person_stats(data, key), calendar_grid(data, key))
+        stem = f"roster-{data['month']}-{key}"
+    else:
+        svg = build_svg(data)
+        stem = f"roster-{data['month']}"
     headers = {}
     if request.args.get("download"):
-        headers["Content-Disposition"] = f'attachment; filename="roster-{data["month"]}.svg"'
+        headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(stem + '.svg', safe='')}"
     return Response(svg, mimetype="image/svg+xml; charset=utf-8", headers=headers)
 
 

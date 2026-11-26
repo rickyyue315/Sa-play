@@ -45,7 +45,7 @@
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4.5 17l4.2-4.2 3.1 3.1 3-3 4.7 4.6"/>
           </svg>
-          下載圖片
+          {{ '下載班表圖' if person is defined and person else '下載圖片' }}
         </button>
         {% endif %}
         <button class="btn primary" type="button" data-open-upload>
@@ -80,12 +80,16 @@
     </div>
   </footer>
 
-  <dialog class="dialog dialog-wide" id="export-dialog" data-month="{{ data.month if data is defined and data else '' }}">
+  <dialog class="dialog dialog-wide" id="export-dialog" data-month="{{ data.month if data is defined and data else '' }}" data-person="{{ person.key if person is defined and person else '' }}">
     <div class="dialog-head">
-      <h2>下載圖片</h2>
+      <h2>{{ '下載班表圖' if person is defined and person else '下載圖片' }}</h2>
       <button type="button" class="icon-btn" data-close-export aria-label="關閉">✕</button>
     </div>
+    {% if person is defined and person %}
+    <p class="dialog-sub">{{ person.name }} 在 {{ data.label }} 的日曆班表，適合收藏或列印。SVG 是向量檔，放大不失真。</p>
+    {% else %}
     <p class="dialog-sub">整月更表圖，適合收藏或列印。SVG 是向量檔，放大不失真。</p>
+    {% endif %}
 
     <div class="export-preview" id="export-preview">
       <div class="export-loading">正在生成圖片…</div>
@@ -105,7 +109,7 @@
         <h2>上載更表</h2>
         <button type="button" class="icon-btn" data-close-upload aria-label="關閉">✕</button>
       </div>
-      <p class="dialog-sub">放入 .xlsx 更表。就算整個檔有多個月份，系統只會取用當月那一張工作表。</p>
+      <p class="dialog-sub">放入 .xlsx 更表，系統會自動取用檔案中最新的一個月。同一個月重新上載會覆蓋舊版本；網站只保留最新及之前 2 個月。</p>
 
       <label class="dropzone" id="dropzone">
         <input type="file" name="file" accept=".xlsx,.xlsm" required id="file-input">

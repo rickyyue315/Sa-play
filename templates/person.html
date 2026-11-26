@@ -10,14 +10,14 @@
     <span class="eyebrow">{{ data.label }}</span>
     <h1>{{ person.name }}</h1>
     <p class="person-sub">
-      {{ stats.shifts }} 個班次 · 去過 {{ stats.stores }} 間店舖
+      {{ stats.days }} 個上班日 · 去過 {{ stats.stores }} 間店舖
       {% if stats.first %}· {{ stats.first[5:]|replace('-', '/') }} – {{ stats.last[5:]|replace('-', '/') }}{% endif %}
     </p>
   </div>
   <dl class="kpis kpis-compact">
-    <div class="kpi"><dt>班次</dt><dd>{{ stats.shifts }}</dd></div>
+    <div class="kpi"><dt>上班日數</dt><dd>{{ stats.days }}</dd></div>
     <div class="kpi"><dt>店舖</dt><dd>{{ stats.stores }}</dd></div>
-    <div class="kpi"><dt>週末</dt><dd>{{ stats.weekend }}</dd></div>
+    <div class="kpi"><dt>放假日數</dt><dd>{{ stats.off }}</dd></div>
   </dl>
 </section>
 
@@ -67,19 +67,23 @@
     </div>
 
     <div class="card side-card">
-      <h2 class="side-title">全部班次</h2>
+      <h2 class="side-title">逐日班次</h2>
       <ol class="shift-list">
-        {% for day in weeks %}
-          {% for cell in day %}
-            {% for record in cell.records %}
+        {% for week in weeks %}
+          {% for cell in week if cell.records %}
             <li>
               <span class="shift-date">{{ cell.iso[5:]|replace('-', '/') }}</span>
               <span class="shift-wd">週{{ cell.weekday }}</span>
-              {% set c = data.color_of[record.store] %}
-              <span class="chip chip-sm" style="--bg:{{ c.bg }};--ink:{{ c.ink }};--ring:{{ c.ring }}">{{ record.store }}</span>
-              <span class="shift-store">{{ data.store_name_map[record.store] }}</span>
+              <span class="shift-stores">
+                {% for record in cell.records %}
+                {% set c = data.color_of[record.store] %}
+                <span class="shift-one">
+                  <span class="chip chip-sm" style="--bg:{{ c.bg }};--ink:{{ c.ink }};--ring:{{ c.ring }}">{{ record.store }}</span>
+                  <span class="shift-store">{{ data.store_name_map[record.store] }}</span>
+                </span>
+                {% endfor %}
+              </span>
             </li>
-            {% endfor %}
           {% endfor %}
         {% endfor %}
       </ol>

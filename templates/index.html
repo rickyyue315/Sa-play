@@ -95,7 +95,7 @@
           <th class="person">
             <a href="{{ url_for('person', key=row.key, m=data.month) }}">
               <span class="person-name">{{ row.name }}</span>
-              <span class="person-count">{{ row.count }}</span>
+              <span class="person-count" title="本月上班日數">{{ row.days }}</span>
             </a>
           </th>
           {% for cell in row.cells %}

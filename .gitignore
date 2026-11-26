@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
+.preview/
+*.log
+
+# 資料檔：含同事姓名與店舖排班，不進 repo
+*.xlsx
+data/
+seed/
+sample/

@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}{{ person.name }} · {{ data.label }}{% endblock %}
+
+{% block content %}
+<a class="backlink" href="{{ url_for('index', m=data.month, view='people') }}">← 返回按人名</a>
+
+<section class="person-head">
+  <div class="person-avatar">{{ person.name[:1]|upper }}</div>
+  <div class="person-title">
+    <span class="eyebrow">{{ data.label }}</span>
+    <h1>{{ person.name }}</h1>
+    <p class="person-sub">
+      {{ stats.shifts }} 個班次 · 去過 {{ stats.stores }} 間店舖
+      {% if stats.first %}· {{ stats.first[5:]|replace('-', '/') }} – {{ stats.last[5:]|replace('-', '/') }}{% endif %}
+    </p>
+  </div>
+  <dl class="kpis kpis-compact">
+    <div class="kpi"><dt>班次</dt><dd>{{ stats.shifts }}</dd></div>
+    <div class="kpi"><dt>店舖</dt><dd>{{ stats.stores }}</dd></div>
+    <div class="kpi"><dt>週末</dt><dd>{{ stats.weekend }}</dd></div>
+  </dl>
+</section>
+
+<div class="person-layout">
+  <div class="card calendar-card">
+    <div class="cal-head">
+      {% for label in ['日','一','二','三','四','五','六'] %}
+      <span class="{{ 'is-weekend' if loop.index0 in [0, 6] }}">{{ label }}</span>
+      {% endfor %}
+    </div>
+    <div class="cal-grid">
+      {% for week in weeks %}
+        {% for day in week %}
+        <div class="cal-cell {{ 'is-out' if day.out }} {{ 'is-weekend' if day.weekend }}">
+          <span class="cal-day">{{ day.day }}</span>
+          <div class="cal-body">
+            {% for record in day.records %}
+            {% set c = data.color_of[record.store] %}
+            <a class="cal-store" href="{{ url_for('store', code=record.store, m=data.month) }}"
+               style="--bg:{{ c.bg }};--ink:{{ c.ink }};--ring:{{ c.ring }}">
+              <span class="cal-store-code">{{ record.store }}</span>
+              <span class="cal-store-name">{{ data.store_name_map[record.store] }}</span>
+            </a>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      {% endfor %}
+    </div>
+  </div>
+
+  <aside class="side">
+    <div class="card side-card">
+      <h2 class="side-title">店舖分佈</h2>
+      <ul class="dist">
+        {% for item in stats.distribution %}
+        {% set c = data.color_of[item.store.code] %}
+        <li>
+          <a href="{{ url_for('store', code=item.store.code, m=data.month) }}">
+            <span class="dist-bar" style="--bg:{{ c.bg }};--ring:{{ c.ring }};--w:{{ (item.count / stats.distribution[0].count * 100)|round(0, 'floor') }}%"></span>
+            <span class="dist-label">{{ item.store.code }} {{ item.store.name }}</span>
+            <span class="dist-count">{{ item.count }}</span>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    <div class="card side-card">
+      <h2 class="side-title">全部班次</h2>
+      <ol class="shift-list">
+        {% for day in weeks %}
+          {% for cell in day %}
+            {% for record in cell.records %}
+            <li>
+              <span class="shift-date">{{ cell.iso[5:]|replace('-', '/') }}</span>
+              <span class="shift-wd">週{{ cell.weekday }}</span>
+              {% set c = data.color_of[record.store] %}
+              <span class="chip chip-sm" style="--bg:{{ c.bg }};--ink:{{ c.ink }};--ring:{{ c.ring }}">{{ record.store }}</span>
+              <span class="shift-store">{{ data.store_name_map[record.store] }}</span>
+            </li>
+            {% endfor %}
+          {% endfor %}
+        {% endfor %}
+      </ol>
+    </div>
+  </aside>
+</div>
+{% endblock %}

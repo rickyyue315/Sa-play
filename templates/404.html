@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}找不到 · 更表{% endblock %}
+
+{% block content %}
+<div class="empty-state">
+  <span class="eyebrow">404</span>
+  <h1>找不到這個頁面</h1>
+  <p>可能是月份已更新，或者同事／店舖改動過。</p>
+  <a class="btn primary btn-lg" href="{{ url_for('index') }}">回到更表</a>
+</div>
+{% endblock %}

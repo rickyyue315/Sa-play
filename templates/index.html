@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% block title %}{{ data.label }} · 生活更表{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div class="page-title">
+    <span class="eyebrow">研究用途 · 生活更表</span>
+    <div class="title-row">
+      <h1>{{ data.label }}</h1>
+      {% if older_month or newer_month %}
+      <div class="monthstep">
+        {% if older_month %}
+        <a href="{{ url_for('index', m=older_month, view=view) }}" title="上一個月（{{ older_month }}）" aria-label="上一個月">←</a>
+        {% else %}<span class="is-off">←</span>{% endif %}
+        {% if newer_month %}
+        <a href="{{ url_for('index', m=newer_month, view=view) }}" title="下一個月（{{ newer_month }}）" aria-label="下一個月">→</a>
+        {% else %}<span class="is-off">→</span>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+    <p class="dataset-line">由月度 Excel 更表自動轉成按人查看的班次表</p>
+  </div>
+
+  <dl class="kpis">
+    <div class="kpi">
+      <dt>店舖</dt>
+      <dd>{{ data.stats.stores }}</dd>
+    </div>
+    <div class="kpi">
+      <dt>同事</dt>
+      <dd>{{ data.stats.people }}</dd>
+    </div>
+    <div class="kpi">
+      <dt>班次</dt>
+      <dd>{{ data.stats.shifts }}</dd>
+    </div>
+    <div class="kpi {{ 'kpi-warn' if data.stats.conflicts }}">
+      <dt>跨店</dt>
+      <dd>{{ data.stats.conflicts }}</dd>
+    </div>
+  </dl>
+</section>
+
+{% if data.warnings %}
+<div class="notice">
+  {% for warning in data.warnings %}<span>{{ warning }}</span>{% endfor %}
+</div>
+{% endif %}
+
+<div class="toolbar">
+  <nav class="tabs" aria-label="檢視方式">
+    <a class="tab {{ 'is-active' if view == 'people' }}"
+       href="{{ url_for('index', m=data.month, view='people') }}">按人名</a>
+    <a class="tab {{ 'is-active' if view == 'stores' }}"
+       href="{{ url_for('index', m=data.month, view='stores') }}">按店舖</a>
+    <a class="tab {{ 'is-active' if view == 'today' }}"
+       href="{{ url_for('index', m=data.month, view='today') }}">按日子</a>
+  </nav>
+
+  {% if view == 'people' %}
+  <div class="toolbar-right">
+    <div class="search">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+        <circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>
+      </svg>
+      <input type="search" id="person-filter" placeholder="搜尋同事…" value="{{ query }}" autocomplete="off">
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+{% if view == 'people' %}
+<!-- ─────────────────────────────── 按人名 ─────────────────────────────── -->
+<div class="card matrix-card">
+  <div class="matrix-scroll">
+    <table class="matrix">
+      <thead>
+        <tr>
+          <th class="corner">
+            <span>同事</span>
+            <span class="corner-sub">{{ matrix|length }} 人</span>
+          </th>
+          {% for d in days %}
+          <th class="day {{ 'is-weekend' if d.weekend }} {{ 'is-month-start' if d.month_start }} {{ 'is-today' if d.is_today }}"
+              title="{{ d.iso }} 星期{{ d.weekday }}">
+            <span class="dom">{{ d.day }}</span>
+            <span class="dow">{{ d.weekday }}</span>
+          </th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in matrix %}
+        <tr data-name="{{ row.name|lower }}">
+          <th class="person">
+            <a href="{{ url_for('person', key=row.key, m=data.month) }}">
+              <span class="person-name">{{ row.name }}</span>
+              <span class="person-count">{{ row.count }}</span>
+            </a>
+          </th>
+          {% for cell in row.cells %}
+          {% set meta = days[loop.index0] %}
+          <td class="{{ 'is-weekend' if meta.weekend }} {{ 'is-month-start' if meta.month_start }} {{ 'is-today' if meta.is_today }}">
+            {% if cell.empty %}
+              <i class="dot"></i>
+            {% elif cell.conflict %}
+              <span class="chip is-conflict" title="同一日出現於 {{ cell.codes|join(' 及 ') }} 店">
+                {{ cell.codes|join('/') }}
+              </span>
+            {% else %}
+              {% set c = data.color_of[cell.codes[0]] %}
+              <span class="chip"
+                    style="--bg:{{ c.bg }};--ink:{{ c.ink }};--ring:{{ c.ring }}"
+                    title="{{ data.store_map[cell.codes[0]] }}">{{ cell.codes[0] }}</span>
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+        <tr class="no-match" hidden>
+          <td colspan="{{ days|length + 1 }}">沒有符合的同事</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="legend">
+    <span class="legend-label">店舖</span>
+    {% for store in data.stores %}
+    <a class="legend-item" href="{{ url_for('store', code=store.code, m=data.month) }}"
+       style="--bg:{{ store.color.bg }};--ink:{{ store.color.ink }};--ring:{{ store.color.ring }}">
+      <span class="legend-code">{{ store.code }}</span>
+      <span class="legend-name">{{ store.name }}</span>
+      <span class="legend-count">{{ store.count }}</span>
+    </a>
+    {% endfor %}
+    {% if data.conflicts %}
+    <span class="legend-flag">
+      <span class="chip is-conflict">05/15</span> 同日跨店，需人手覆核
+    </span>
+    {% endif %}
+  </div>
+</div>
+
+{% elif view == 'stores' %}
+<!-- ─────────────────────────────── 按店舖 ─────────────────────────────── -->
+<div class="card matrix-card">
+  <div class="matrix-scroll">
+    <table class="matrix matrix-store">
+      <thead>
+        <tr>
+          <th class="corner">
+            <span>店舖</span>
+            <span class="corner-sub">每日人數</span>
+          </th>
+          {% for d in days %}
+          <th class="day {{ 'is-weekend' if d.weekend }} {{ 'is-month-start' if d.month_start }} {{ 'is-today' if d.is_today }}"
+              title="{{ d.iso }} 星期{{ d.weekday }}">
+            <span class="dom">{{ d.day }}</span>
+            <span class="dow">{{ d.weekday }}</span>
+          </th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for store in store_rows %}
+        <tr>
+          <th class="person">
+            <a href="{{ url_for('store', code=store.code, m=data.month) }}">
+              <span class="store-dot" style="background:{{ store.color.bg }};border-color:{{ store.color.ring }}"></span>
+              <span class="person-name">{{ store.code }} {{ store.name }}</span>
+              <span class="person-count">{{ store.count }}</span>
+            </a>
+          </th>
+          {% for d in days %}
+          {% set names = store.days[d.iso] %}
+          <td class="{{ 'is-weekend' if d.weekend }} {{ 'is-month-start' if d.month_start }} {{ 'is-today' if d.is_today }}"
+              {% if names %}title="{{ d.iso[5:]|replace('-', '/') }} {{ store.code }} {{ store.name }}：{{ names|join('、') }}"{% endif %}>
+            {% if names %}
+              <span class="chip chip-count"
+                    style="--bg:{{ store.color.bg }};--ink:{{ store.color.ink }};--ring:{{ store.color.ring }}">{{ names|length }}</span>
+            {% else %}
+              <i class="dot"></i>
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="legend">
+    <span class="legend-label">格內數字 = 該店當日排班人數</span>
+  </div>
+</div>
+
+{% else %}
+<!-- ─────────────────────────────── 按日子 ─────────────────────────────── -->
+{% set selected = selected_day %}
+<div class="daybar">
+  <a class="daynav" href="{{ url_for('index', m=data.month, view='today', d=data.days[day_index - 1]) if day_index > 0 else '#' }}"
+     aria-label="前一日">←</a>
+  <form method="get" class="dayform">
+    <input type="hidden" name="m" value="{{ data.month }}">
+    <input type="hidden" name="view" value="today">
+    <select name="d" class="select select-lg" onchange="this.form.submit()">
+      {% for d in days %}
+      <option value="{{ d.iso }}" {{ 'selected' if d.iso == selected }}>
+        {{ d.iso }}　星期{{ d.weekday }}
+      </option>
+      {% endfor %}
+    </select>
+  </form>
+  <a class="daynav" href="{{ url_for('index', m=data.month, view='today', d=data.days[day_index + 1]) if day_index + 1 < data.days|length else '#' }}"
+     aria-label="後一日">→</a>
+  <span class="daybar-total">{{ day_total }} 個班次 · 分佈 {{ day_groups|selectattr('people')|list|length }} 間店</span>
+</div>
+
+<div class="day-grid">
+  {% for store in day_groups %}
+  {% if store.people %}
+  <article class="store-card" style="--bg:{{ store.color.bg }};--ink:{{ store.color.ink }};--ring:{{ store.color.ring }}">
+    <header class="store-card-head">
+      <span class="store-code">{{ store.code }}</span>
+      <h3>{{ store.name }}</h3>
+      <span class="store-card-count">{{ store.people|length }}</span>
+    </header>
+    <ul class="name-list">
+      {% for p in store.people %}
+      <li><a href="{{ url_for('person', key=p.key, m=data.month) }}">{{ p.name }}</a></li>
+      {% endfor %}
+    </ul>
+  </article>
+  {% endif %}
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

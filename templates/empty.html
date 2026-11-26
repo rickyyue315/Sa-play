@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}更表{% endblock %}
+
+{% block content %}
+<div class="empty-state">
+  <span class="eyebrow">尚未載入更表</span>
+  <h1>把公司的月度更表放進來</h1>
+  <p>上載 .xlsx 檔，系統會自動拆解店舖、日期與同事姓名，<br>之後就可以按人名查看每個人每一天在哪一間店。</p>
+  <button class="btn primary btn-lg" type="button" data-open-upload>上載更表</button>
+</div>
+{% endblock %}

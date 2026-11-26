@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}{{ store.code }} {{ store.name }} · {{ data.label }}{% endblock %}
+
+{% block content %}
+<a class="backlink" href="{{ url_for('index', m=data.month, view='stores') }}">← 返回按店舖</a>
+
+<section class="person-head">
+  <div class="store-badge" style="--bg:{{ store.color.bg }};--ink:{{ store.color.ink }};--ring:{{ store.color.ring }}">
+    {{ store.code }}
+  </div>
+  <div class="person-title">
+    <span class="eyebrow">{{ data.label }}</span>
+    <h1>{{ store.name }}</h1>
+    <p class="person-sub">{{ store.code }} 店 · 全月 {{ total }} 個班次</p>
+  </div>
+  <dl class="kpis kpis-compact">
+    <div class="kpi"><dt>班次</dt><dd>{{ total }}</dd></div>
+    <div class="kpi"><dt>有排班日</dt><dd>{{ entries|length }}</dd></div>
+    <div class="kpi"><dt>日均</dt><dd>{{ (total / entries|length)|round(1) if entries else 0 }}</dd></div>
+  </dl>
+</section>
+
+<div class="card calendar-card calendar-store">
+  <div class="cal-head">
+    {% for label in ['日','一','二','三','四','五','六'] %}
+    <span class="{{ 'is-weekend' if loop.index0 in [0, 6] }}">{{ label }}</span>
+    {% endfor %}
+  </div>
+  <div class="cal-grid">
+    {% for week in weeks %}
+      {% for day in week %}
+      {% set rows = day.records|selectattr('store', 'equalto', store.code)|list %}
+      <div class="cal-cell cal-cell-store {{ 'is-out' if day.out }} {{ 'is-weekend' if day.weekend }}">
+        <span class="cal-day">{{ day.day }}</span>
+        <div class="cal-body">
+          {% for record in rows %}
+          <a class="cal-name" href="{{ url_for('person', key=record.key, m=data.month) }}">{{ record.name }}</a>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card side-card list-card">
+  <h2 class="side-title">逐日名單</h2>
+  <div class="store-days">
+    {% for entry in entries %}
+    <div class="store-day">
+      <span class="store-day-date">{{ entry.iso[5:]|replace('-', '/') }}</span>
+      <span class="store-day-wd">週{{ entry.weekday }}</span>
+      <span class="store-day-people">
+        {% for p in entry.people %}
+        <a href="{{ url_for('person', key=p.key, m=data.month) }}">{{ p.name }}</a>{% if not loop.last %}<i>·</i>{% endif %}
+        {% endfor %}
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
